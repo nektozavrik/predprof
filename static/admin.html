@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Админ</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #fff; }
+    table { border-collapse: collapse; margin-top: 10px; }
+    th, td { border: 1px solid #999; padding: 6px 10px; text-align: left; }
+    th { background: #eee; }
+    input { margin: 2px 5px 2px 0; padding: 4px; }
+    button { padding: 4px 10px; }
+  </style>
+</head>
+<body>
+  <p><a href="/dashboard">Назад</a> <a href="/logout">Выход</a></p>
+  <h2>Новый пользователь (Имя, Фамилия)</h2>
+  <form id="f">
+    Логин <input type="text" name="login" required>
+    Пароль <input type="password" name="password" required>
+    Имя <input type="text" name="name" required>
+    Фамилия <input type="text" name="surname" required>
+    <button type="submit">Создать</button>
+  </form>
+  <span id="msg"></span>
+
+  <h3>Пользователи</h3>
+  <table><thead><tr><th>ID</th><th>Логин</th><th>Роль</th><th>Имя</th><th>Фамилия</th></tr></thead><tbody id="t"></tbody></table>
+
+  <script>
+    async function load() {
+      var r = await fetch("/api/admin/users");
+      if (!r.ok) { location="/login"; return; }
+      var u = await r.json();
+      document.getElementById("t").innerHTML = u.map(function(x){ return "<tr><td>"+x.id+"</td><td>"+x.login+"</td><td>"+x.role+"</td><td>"+x.name+"</td><td>"+x.surname+"</td></tr>"; }).join("");
+    }
+    document.getElementById("f").onsubmit = async function(e) {
+      e.preventDefault();
+      var d = { login: this.login.value, password: this.password.value, name: this.name.value, surname: this.surname.value };
+      var r = await fetch("/api/admin/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(d) });
+      var res = await r.json();
+      document.getElementById("msg").textContent = res.ok ? "Создан." : (res.error || "Ошибка");
+      if (res.ok) { this.reset(); load(); }
+    };
+    load();
+  </script>
+</body>
+</html>

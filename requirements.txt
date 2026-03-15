@@ -1,0 +1,5 @@
+numpy>=1.21
+tensorflow>=2.10
+flask>=2.0
+werkzeug>=2.0
+cryptography>=38.0

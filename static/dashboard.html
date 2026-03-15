@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Кабинет</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #fff; }
+    a { margin-right: 15px; }
+    h2 { font-size: 1em; margin-top: 20px; border-bottom: 1px solid #ccc; padding-bottom: 4px; }
+    input[type=file], button { margin: 5px 0; }
+    #uploadResult { margin-top: 8px; }
+    .chartBox { width: 100%; max-width: 600px; height: 220px; margin: 15px 0; }
+  </style>
+</head>
+<body>
+  <p><a href="/dashboard">Радиосигналы</a> <span id="userInfo"></span> <a href="/admin" id="adminLink" style="display:none">Админ</a> <a href="/logout">Выход</a></p>
+
+  <h2>Пользователь</h2>
+  <p id="userProfile">—</p>
+
+  <h2>Загрузка теста (.npz)</h2>
+  <input type="file" id="testFile" accept=".npz">
+  <button type="button" id="btnUpload">Загрузить</button>
+  <div id="uploadResult"></div>
+
+  <h2>Аналитика</h2>
+  <p>График зависимости точности на валидационных данных от количества эпох обучения</p>
+  <div class="chartBox"><canvas id="chartEpochs"></canvas></div>
+  <p>Диаграмма: количество записей в наборе для обучения по каждой цивилизации (классу)</p>
+  <div class="chartBox"><canvas id="chartTrainClasses"></canvas></div>
+  <p>Диаграмма: точность определения каждой записи из тестового набора</p>
+  <p id="testPlaceholder" style="font-size:12px;color:#666">Загрузите тестовый набор.</p>
+  <div class="chartBox"><canvas id="chartTest"></canvas></div>
+  <p>Диаграмма: топ-5 наиболее часто встречающихся классов в валидационном наборе</p>
+  <div class="chartBox"><canvas id="chartTop5"></canvas></div>
+  <p style="font-size:12px;color:#666">Масштабирование: колёсико мыши по графику или перетаскивание.</p>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+  <script>
+    var chartEpochs, chartTrain, chartTest, chartTop5;
+    var zoomOpt = { zoom: { wheel: { enabled: true }, pinch: { enabled: true } }, pan: { enabled: true } };
+    async function loadUser() {
+      var r = await fetch("/api/user");
+      if (!r.ok) { location="/login"; return; }
+      var u = await r.json();
+      document.getElementById("userInfo").textContent = u.login + " (" + u.role + ")";
+      document.getElementById("userProfile").textContent = u.name + " " + u.surname + ", " + u.login;
+      if (u.role === "admin") document.getElementById("adminLink").style.display = "inline";
+    }
+
+    document.getElementById("btnUpload").onclick = async function() {
+      var f = document.getElementById("testFile").files[0];
+      if (!f) { document.getElementById("uploadResult").innerHTML = "Выберите файл."; return; }
+      var fd = new FormData(); fd.append("file", f);
+      document.getElementById("uploadResult").innerHTML = "Загрузка...";
+      var r = await fetch("/api/upload_test", { method: "POST", body: fd });
+      var d = await r.json();
+      if (d.ok) document.getElementById("uploadResult").innerHTML = "Точность: " + (d.accuracy*100).toFixed(2) + "%, Потери: " + d.loss.toFixed(4) + ", записей: " + d.n_samples;
+      else document.getElementById("uploadResult").innerHTML = d.error || "Ошибка";
+      refreshTestChart();
+    };
+
+    async function refreshCharts() {
+      var log = await (await fetch("/api/analytics/training_log")).json();
+      if (chartEpochs) chartEpochs.destroy();
+      chartEpochs = new Chart(document.getElementById("chartEpochs"), { type: "line", data: { labels: log.epochs, datasets: [{ label: "Точность", data: log.val_accuracy }, { label: "Потери", data: log.val_loss, yAxisID: "y1" }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { zoom: zoomOpt }, scales: { y: { min: 0, max: 1 }, y1: { position: "right", min: 0 } } } });
+
+      var train = await (await fetch("/api/analytics/train_class_counts")).json();
+      if (chartTrain) chartTrain.destroy();
+      chartTrain = new Chart(document.getElementById("chartTrainClasses"), { type: "bar", data: { labels: train.labels, datasets: [{ label: "Записей", data: train.counts }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { zoom: zoomOpt }, scales: { y: { beginAtZero: true } } } });
+
+      var top5 = await (await fetch("/api/analytics/valid_top5")).json();
+      if (chartTop5) chartTop5.destroy();
+      chartTop5 = new Chart(document.getElementById("chartTop5"), { type: "bar", data: { labels: top5.labels, datasets: [{ label: "Записей", data: top5.counts }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { zoom: zoomOpt }, scales: { y: { beginAtZero: true } } } });
+
+      refreshTestChart();
+    }
+
+    async function refreshTestChart() {
+      var d = await (await fetch("/api/analytics/test_accuracy")).json();
+      if (chartTest) chartTest.destroy();
+      if (!d.labels || !d.labels.length) { document.getElementById("testPlaceholder").style.display = "block"; return; }
+      document.getElementById("testPlaceholder").style.display = "none";
+      chartTest = new Chart(document.getElementById("chartTest"), { type: "bar", data: { labels: d.labels, datasets: [{ label: "Верно/Неверно", data: d.correct }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { zoom: zoomOpt } } });
+    }
+
+    loadUser().then(refreshCharts);
+  </script>
+</body>
+</html>
